@@ -1,0 +1,23 @@
+server:
+  port: 8080
+
+spring:
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+# 日志文件配置（Spring Boot Admin 日志查看功能依赖此配置）
+logging:
+  file:
+    name: ./logs/gateway.log
+
+# 暴露 Actuator 端点给 Spring Boot Admin（含 logfile 端点用于日志查看）
+management:
+  endpoints:
+    web:
+      exposure:
+        include: '*'
+  endpoint:
+    health:
+      show-details: always
+    logfile:
+      external-file: ${logging.file.name}

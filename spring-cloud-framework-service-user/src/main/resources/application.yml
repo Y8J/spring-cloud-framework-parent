@@ -1,0 +1,11 @@
+server:
+  port: 8082
+
+spring:
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+# 日志文件配置（Spring Boot Admin 日志查看功能依赖此配置）
+logging:
+  file:
+    name: ./logs/service-user.log

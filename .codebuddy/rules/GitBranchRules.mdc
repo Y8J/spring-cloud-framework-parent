@@ -1,0 +1,37 @@
+---
+description: 规范 Git 分支命名与创建流程，确保版本管理清晰一致
+alwaysApply: false
+enabled: true
+updatedAt: 2026-05-16T06:26:14.527Z
+provider: 
+---
+
+## 分支命名规范
+格式：`{type}/{userID}-{description}`
+- **type**：feature / bugfix / hotfix / chore
+- **userID**：开发者标识，通常为姓名拼音或工号，由开发者自行替换
+- **description**：下划线分隔的英文简要描述，不超过 6 个词
+
+正确示例：`feature/zhangsan-add_user_login`
+错误示例：`feature/login`（缺少 userID）
+
+## 分支创建规范
+- **来源**：必须基于最新的 main 分支创建
+- **时机**：接到新需求时，先创建分支再开始开发
+- **禁止**：直接在主干分支上修改代码
+
+## Commit 规范
+- 格式：`{type}({scope}): {简短描述}`
+- **type**：feat / fix / refactor / docs / test / chore / style
+- **scope**：改动影响的模块或文件，可省略
+- **描述**：中文或英文均可，不超过 72 字符，使用祈使语气
+
+示例：
+- `feat(chat): 新增多轮对话上下文管理`
+- `fix(auth): 修复 Token 过期后未刷新的问题`
+- `refactor(service): 抽取通用校验逻辑到 BaseService`
+
+## 分支合并策略
+- **合并方式**：feature/bugfix 分支使用 Squash Merge 合入 main，保留干净的主线历史
+- **合并前**：必须通过 CI 流水线（编译 + 单测 + 覆盖率检查）
+- **删除**：合并后立即删除远程和本地分支

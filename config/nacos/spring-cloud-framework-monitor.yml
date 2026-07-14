@@ -1,0 +1,22 @@
+# =============================================
+# Monitor（Spring Boot Admin）专属配置
+# Data ID: spring-cloud-framework-monitor.yml
+# =============================================
+
+# Spring Boot Admin Server 配置
+spring.boot.admin:
+  context-path: /
+  monitor:
+    period: 10000
+    status-lifetime: 10000
+    info-lifetime: 10000
+  notify:
+    mail:
+      enabled: false
+      to: admin@example.com
+      from: monitor@example.com
+
+# 告警通知（按需配置）
+# spring.boot.admin.notify.dingtalk:
+#   enabled: true
+#   webhook-url: https://oapi.dingtalk.com/robot/send?access_token=xxx

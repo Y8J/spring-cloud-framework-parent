@@ -1,0 +1,10 @@
+# =============================================
+# Auth 服务专属配置
+# Data ID: spring-cloud-framework-auth.yml
+# =============================================
+
+app:
+  auth:
+    login-fail-max-count: 5
+    login-lock-minutes: 30
+    captcha-enabled: false

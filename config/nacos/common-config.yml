@@ -1,0 +1,52 @@
+# =============================================
+# Nacos 共享配置：common-config.yml
+# 命名空间：framework-dev
+# =============================================
+
+# JWT 配置（不加 @RefreshScope，仅启动时加载）
+security:
+  jwt:
+    secret: ${JWT_SECRET:framework-jwt-secret-key-2024-please-change-in-production}
+    access-token-expire: 7200
+    refresh-token-expire: 604800
+
+# Feign 超时配置（可加 @RefreshScope 动态调整）
+spring:
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 5000
+            read-timeout: 10000
+      compression:
+        request:
+          enabled: true
+        response:
+          enabled: true
+
+# Redis 配置
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:spring123}
+      database: ${REDIS_DATABASE:0}
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 8
+          min-idle: 0
+
+# 通用业务开关
+app:
+  business:
+    switches:
+      enable-captcha: false
+      enable-register: true
+    rate-limit:
+      max-requests: 100
+      window-seconds: 60
+    params:
+      login-fail-max-count: "5"
+      login-lock-minutes: "30"

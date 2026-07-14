@@ -1,0 +1,53 @@
+# =============================================
+# Gateway 专属配置
+# Data ID: spring-cloud-framework-gateway.yml
+# =============================================
+
+spring:
+  cloud:
+    gateway:
+      discovery:
+        locator:
+          enabled: true
+          lower-case-service-id: true
+      routes:
+        # 认证服务
+        - id: auth-service
+          uri: lb://spring-cloud-framework-auth
+          predicates:
+            - Path=/auth/**
+        # 用户服务
+        - id: user-service
+          uri: lb://spring-cloud-framework-service-user
+          predicates:
+            - Path=/user/**,/role/**,/menu/**
+        # 商品服务
+        - id: goods-service
+          uri: lb://spring-cloud-framework-service-goods
+          predicates:
+            - Path=/goods/**
+        # 订单服务
+        - id: order-service
+          uri: lb://spring-cloud-framework-service-order
+          predicates:
+            - Path=/order/**
+        # AI 服务
+        - id: ai-service
+          uri: lb://spring-cloud-framework-service-ai
+          predicates:
+            - Path=/ai/**
+
+# Gateway 动态配置（可加 @RefreshScope）
+gateway:
+  dynamic:
+    whitelist-paths:
+      - /auth/login
+      - /auth/refresh
+      - /v3/api-docs/**
+      - /doc.html
+      - /webjars/**
+      - /favicon.ico
+      - /actuator/**
+    rate-limit-rules:
+      default: 100
+      /auth/login: 10

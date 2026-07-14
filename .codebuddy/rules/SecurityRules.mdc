@@ -1,0 +1,58 @@
+---
+description: 高危操作拦截，防止常见安全漏洞，适用于 Java 项目
+globs: **/*.java,**/*.xml,**/*.yaml,**/*.yml,**/*.properties,**/*.sql,**/*.bash,**/*.sh
+alwaysApply: true
+---
+
+## 拦截规则
+检测到以下内容，立即停止代码生成并告警：
+
+### 1. 硬编码凭证
+- 变量名含 `password`、`secret`、`token`、`apiKey`、`accessKey` 且直接赋值字符串字面量
+- 示例：`String password = "123456";`、`private static final String SECRET = "sk-xxx";`
+- 必须从环境变量、配置中心或密钥管理服务读取
+
+### 2. SQL 注入
+- 使用 `+` 或 `String.format` 拼接 SQL 语句
+- 示例：`"SELECT * FROM users WHERE name = '" + username + "'"`
+- 必须使用参数化查询（PreparedStatement）或 ORM 框架的参数绑定
+
+### 3. 命令注入
+- `Runtime.getRuntime().exec()` 拼接用户输入
+- `ProcessBuilder` 拼接未校验的外部输入
+- 必须严格白名单校验或禁止用户输入进入命令参数
+
+### 4. 路径穿越
+- 文件路径拼接用户输入，如 `File f = new File("/data/" + fileName)`
+- `../` 未过滤可能导致任意文件读取/写入
+- 必须校验文件名不含路径分隔符，或使用白名单限制访问目录
+
+### 5. XXE 攻击
+- 未禁用外部实体的 XML 解析器（DocumentBuilderFactory、SAXParser 等）
+- 必须设置 `setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)`
+
+### 6. 反序列化风险
+- 接收不可信来源的对象输入流并直接反序列化
+- `ObjectInputStream.readObject()` 处理外部数据
+- 必须使用白名单校验可反序列化的类，或使用安全的序列化方案
+
+### 7. 日志泄露
+- `log.info("密码：" + password)`、`log.debug("token: {}" + token)`
+- 日志中输出凭证、手机号、身份证号等敏感信息
+- 敏感信息必须脱敏后输出，或禁止进入日志
+
+### 8. 不安全的加密
+- 使用 MD5、SHA-1 做密码哈希
+- 使用 DES、ECB 模式、无 IV 的 CBC 进行加密
+- 密码哈希必须使用 bcrypt/scrypt/argon2，对称加密必须使用 AES-GCM
+
+### 9. 权限缺失
+- 获取客户、供应商、财务相关数据没做权限控制
+- 仅前端判断权限、后端无校验
+- 涉及增删改或敏感数据查询的接口必须有服务端权限控制
+
+## 必须遵循
+- 所有外部输入在进入业务逻辑前完成校验，优先使用白名单
+- 涉及鉴权的操作必须做服务端权限校验
+- 使用经过安全审计的库实现加密、校验等功能，禁止自行实现加密算法
+- 所有与安全相关的操作必须记录审计日志，但日志内容不得包含敏感信息明文

@@ -1,0 +1,32 @@
+---
+description: 约束单测覆盖率、命名与编写方式
+globs: **/*Test.java,**/*Tests.java
+alwaysApply: false
+---
+
+## 覆盖率要求
+- 整体代码覆盖率 ≥ 90%，分支覆盖率 ≥ 80%
+
+## 测试命名
+格式：`{被测方法}_{场景描述}_{预期结果}`，采用 camelCase 风格
+示例：
+- `validateEmailWithInvalidFormatReturnsFalse`
+- `deleteExistingUserThrowsException`
+
+## 编写规范
+- 框架：JUnit 5 + Mockito 作为 mocking 框架
+- 结构：遵循 Arrange–Act–Assert 模式，单一测试仅验证一个场景
+- 独立性：测试之间不得相互依赖，不得有执行顺序要求
+- Mock：外部服务、数据库、网络请求等必须使用 Mock 隔离
+- 断言：优先使用 AssertJ 的流式断言，提高可读性
+
+## 覆盖场景
+每个功能模块至少覆盖：
+- 正常路径
+- 边界条件
+- 异常输入与错误处理
+- 并发与资源释放（若适用）
+
+## 运行时机
+- 每次提交前在本地执行全部单测
+- CI 流水线强制运行，覆盖率不达标构建失败
