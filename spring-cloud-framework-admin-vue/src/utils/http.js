@@ -33,12 +33,26 @@ http.interceptors.response.use(
   },
   (error) => {
     if (error.response) {
-      const { status } = error.response
+      const { status, config } = error.response
       if (status === 401) {
         const userStore = useUserStore()
-        userStore.logout()
-        router.push({ name: 'Login', query: { redirect: router.currentRoute.value.fullPath } })
-        ElMessage.error('登录已过期，请重新登录')
+        // 如果是刷新接口本身返回 401（refreshToken 也过期），直接踢到登录页
+        if (config.url === '/auth/refresh') {
+          userStore.logout()
+          router.push({ name: 'Login', query: { redirect: router.currentRoute.value.fullPath } })
+          ElMessage.error('登录已过期，请重新登录')
+          return Promise.reject(error)
+        }
+        // 尝试用 refreshToken 自动续期，成功则重试原请求
+        return userStore.refreshAccessToken().then((newToken) => {
+          config.headers.Authorization = `Bearer ${newToken}`
+          return http(config)
+        }).catch(() => {
+          userStore.logout()
+          router.push({ name: 'Login', query: { redirect: router.currentRoute.value.fullPath } })
+          ElMessage.error('登录已过期，请重新登录')
+          return Promise.reject(error)
+        })
       } else if (status === 403) {
         ElMessage.error('没有操作权限')
       } else {
