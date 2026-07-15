@@ -35,7 +35,8 @@ $configFiles = @(
     "spring-cloud-framework-service-user.yml",
     "spring-cloud-framework-service-goods.yml",
     "spring-cloud-framework-service-order.yml",
-    "spring-cloud-framework-service-ai.yml"
+    "spring-cloud-framework-service-ai.yml",
+    "user-related-configuration.yml"
 )
 
 $basePath = Join-Path $scriptDir "config\nacos"

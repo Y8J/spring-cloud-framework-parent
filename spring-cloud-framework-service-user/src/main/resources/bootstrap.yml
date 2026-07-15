@@ -24,3 +24,6 @@ spring:
           - data-id: datasource-config.yml
             group: DEFAULT_GROUP
             refresh: true
+          - data-id: user-related-configuration.yml
+            group: DEFAULT_GROUP
+            refresh: true

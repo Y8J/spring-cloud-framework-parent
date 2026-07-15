@@ -1,0 +1,28 @@
+# =============================================
+# User 相关配置（支持动态刷新）
+# Data ID: user-related-configuration.yml
+# =============================================
+
+user-related:
+  # 日志开关：是否在 /internal/getByUsername 调用时打印详细日志
+  enable-internal-log: true
+  # 日志级别：simple（简要） / detail（详细）
+  log-level: detail
+  # 自定义问候语
+  greeting: "Hello from Nacos dynamic config!"
+
+user-related2:
+  # 日志开关：是否在 /internal/getByUsername 调用时打印详细日志
+  yj-log: true
+  # 日志级别：simple（简要） / detail（详细）
+  yj-level: detail
+  # 自定义问候语
+  greeting: "今天天气很好!"
+
+user-related3:
+    # 日志开关：是否在 /internal/getByUsername 调用时打印详细日志
+    yh-log: true
+    # 日志级别：simple（简要） / detail（详细）
+    yh-level: detail
+    # 自定义问候语
+    greeting: "今天早上很美妙!"
