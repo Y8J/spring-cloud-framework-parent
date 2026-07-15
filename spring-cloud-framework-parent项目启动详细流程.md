@@ -13,13 +13,14 @@
 4. [Nacos 配置导入](#4-nacos-配置导入)
 5. [数据库初始化](#5-数据库初始化)
 6. [后端服务启动](#6-后端服务启动)
-7. [Spring Boot Admin 监控](#7-spring-boot-admin-监控)
-8. [Zipkin 链路追踪](#8-zipkin-链路追踪)
-9. [前端启动](#9-前端启动)
-10. [完整启动顺序总结](#10-完整启动顺序总结)
-11. [验证清单](#11-验证清单)
-12. [常见问题排查](#12-常见问题排查)
-13. [附录：环境变量汇总](#13-附录环境变量汇总)
+7. [Sentinel 流量控制](#7-sentinel-流量控制)
+8. [Spring Boot Admin 监控](#8-spring-boot-admin-监控)
+9. [Zipkin 链路追踪](#9-zipkin-链路追踪)
+10. [前端启动](#10-前端启动)
+11. [完整启动顺序总结](#11-完整启动顺序总结)
+12. [验证清单](#12-验证清单)
+13. [常见问题排查](#13-常见问题排查)
+14. [附录：环境变量汇总](#14-附录环境变量汇总)
 
 ---
 
@@ -35,6 +36,7 @@
 | MySQL | 8.0+ | 4 个独立数据库 |
 | Redis | 7.x | 缓存 + Token 黑名单 |
 | Nacos | 2.x | 注册中心 + 配置中心 |
+| Sentinel | 1.8.8 | 流量控制与熔断降级 |
 | Zipkin | 2.x | 链路追踪（可选） |
 | Qdrant | 1.x | 向量数据库（仅 AI 模块，可选） |
 
@@ -60,6 +62,7 @@
 | **Goods** | **8084** | 商品服务 |
 | **Order** | **8085** | 订单服务 |
 | **AI** | **8086** | AI 智能服务 |
+| **Sentinel** | **8858** | Sentinel Dashboard（流量控制） |
 | **Monitor** | **9090** | Spring Boot Admin 监控 |
 | **Admin Vue** | **3000** | 前端管理界面 |
 
@@ -127,6 +130,7 @@ graph TD
     subgraph 监控
         Monitor[Spring Boot Admin :9090]
         Zipkin
+        Sentinel[Sentinel Dashboard :8858]
     end
 
     Gateway -.-> Monitor
@@ -143,6 +147,20 @@ graph TD
     Goods -- Span 上报 --> Zipkin
     Order -- Span 上报 --> Zipkin
     AI -- Span 上报 --> Zipkin
+
+    Gateway -- 注册+心跳 --> Sentinel
+    Auth -- 注册+心跳 --> Sentinel
+    User -- 注册+心跳 --> Sentinel
+    Goods -- 注册+心跳 --> Sentinel
+    Order -- 注册+心跳 --> Sentinel
+    AI -- 注册+心跳 --> Sentinel
+
+    Gateway -.->|规则持久化读取| Nacos
+    User -.->|规则持久化读取| Nacos
+    Goods -.->|规则持久化读取| Nacos
+    Order -.->|规则持久化读取| Nacos
+    AI -.->|规则持久化读取| Nacos
+    Auth -.->|规则持久化读取| Nacos
 ```
 
 ---
@@ -557,9 +575,321 @@ Tomcat started on port(s): 8xxx
 
 ---
 
-## 7. Spring Boot Admin 监控
+## 7. Sentinel 流量控制
 
-### 7.1 架构
+### 7.1 什么是 Sentinel
+
+Sentinel 是阿里巴巴开源的流量治理组件，提供以下核心能力：
+
+| 能力 | 说明 |
+|------|------|
+| **流量控制** | 限制接口 QPS / 并发线程数，防止流量洪峰冲垮服务 |
+| **熔断降级** | 当接口响应过慢或异常比例过高时，自动熔断并返回兜底结果 |
+| **热点参数限流** | 针对特定参数值（如商品 ID）做精细化流量控制 |
+| **系统自适应保护** | 根据系统 Load、CPU 使用率、RT 等指标自动限流 |
+| **网关流控** | Gateway 层基于路由的流量控制，与普通服务限流独立 |
+
+### 7.2 架构
+
+```mermaid
+graph TD
+    subgraph "Sentinel Dashboard :8858"
+        Dashboard[控制台 UI]
+    end
+
+    Gateway[Gateway :8080] -->|注册 + 心跳| Dashboard
+    Auth[Auth :8081] -->|注册 + 心跳| Dashboard
+    User[User :8082] -->|注册 + 心跳| Dashboard
+    Goods[Goods :8084] -->|注册 + 心跳| Dashboard
+    Order[Order :8085] -->|注册 + 心跳| Dashboard
+    AI[AI :8086] -->|注册 + 心跳| Dashboard
+
+    subgraph "Nacos :8848"
+        FlowRules[流控规则配置]
+    end
+
+    Gateway -.->|规则持久化读取| FlowRules
+    User -.->|规则持久化读取| FlowRules
+    Goods -.->|规则持久化读取| FlowRules
+    Order -.->|规则持久化读取| FlowRules
+    AI -.->|规则持久化读取| FlowRules
+    Auth -.->|规则持久化读取| FlowRules
+
+    Client[外部请求] -->|QPS 限制| Gateway
+    Gateway -->|熔断保护| User
+    User -->|降级处理| Fallback[Fallback 兜底方法]
+```
+
+### 7.3 启动 Sentinel Dashboard
+
+Sentinel Dashboard 是流控规则的管理控制台，**必须优先于业务服务启动**。
+
+```bash
+# Docker（推荐，一键脚本）
+.\setup-sentinel.bat
+
+# Docker（手动）
+docker run -d \
+  --name spring-ai-sentinel \
+  --restart unless-stopped \
+  -p 8858:8858 \
+  -v D:/java-software/docker-data/sentinel-data:/root/logs/csp \
+  -e SERVER_PORT=8858 \
+  -e SENTINEL_AUTH_USERNAME=sentinel \
+  -e SENTINEL_AUTH_PASSWORD=sentinel \
+  bladex/sentinel-dashboard:1.8.8
+```
+
+**Docker 参数说明**：
+
+| 参数 | 说明 |
+|------|------|
+| `-p 8858:8858` | 映射 Dashboard 控制台端口 |
+| `-v .../sentinel-data:/root/logs/csp` | 持久化规则日志和监控日志到宿主机 |
+| `SERVER_PORT=8858` | 容器内监听端口 |
+| `SENTINEL_AUTH_USERNAME=sentinel` | 控制台登录用户名 |
+| `SENTINEL_AUTH_PASSWORD=sentinel` | 控制台登录密码 |
+
+**验证**：访问 `http://127.0.0.1:8858`，使用 `sentinel` / `sentinel` 登录，应看到空白的 Sentinel Dashboard。
+
+> **注意**：Sentinel Dashboard 自身不存储规则。规则存储在**业务服务内存**中（默认），本项目已配置 **Nacos 持久化**（见 7.4 节），重启后规则不会丢失。
+
+### 7.4 客户端集成
+
+#### 7.4.1 Maven 依赖
+
+所有 6 个业务服务均引入以下依赖（版本由父 POM `${sentinel.version}` 统一管理）：
+
+```xml
+<!-- Sentinel 核心 + Dashboard 通信 -->
+<dependency>
+    <groupId>com.alibaba.cloud</groupId>
+    <artifactId>spring-cloud-starter-alibaba-sentinel</artifactId>
+</dependency>
+<!-- Sentinel 规则持久化到 Nacos -->
+<dependency>
+    <groupId>com.alibaba.csp</groupId>
+    <artifactId>sentinel-datasource-nacos</artifactId>
+</dependency>
+```
+
+Gateway 额外引入：
+
+```xml
+<!-- Sentinel Gateway 专用适配（路由维度流控） -->
+<dependency>
+    <groupId>com.alibaba.cloud</groupId>
+    <artifactId>spring-cloud-alibaba-sentinel-gateway</artifactId>
+</dependency>
+```
+
+#### 7.4.2 Nacos 共享配置
+
+`common-config.yml` 中统一配置，所有业务服务自动加载：
+
+```yaml
+spring:
+  cloud:
+    sentinel:
+      eager: true                                          # 启动时立即注册到 Dashboard
+      transport:
+        dashboard: ${SENTINEL_DASHBOARD:127.0.0.1:8858}    # Dashboard 地址
+        port: 8719                                         # 客户端通信端口
+      datasource:
+        ds:
+          nacos:
+            server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+            namespace: ${NACOS_NAMESPACE:dev}
+            group-id: DEFAULT_GROUP
+            data-id: ${spring.application.name}-sentinel-flow-rules  # 动态读取服务专属规则
+            data-type: json
+            rule-type: flow
+            username: ${NACOS_USERNAME:nacos}
+            password: ${NACOS_PASSWORD:nacos}
+```
+
+**关键配置说明**：
+
+| 配置项 | 说明 |
+|--------|------|
+| `eager: true` | 服务启动时立即向 Dashboard 注册，无需等待首次请求 |
+| `dashboard` | Sentinel Dashboard 地址，可通过环境变量 `SENTINEL_DASHBOARD` 覆盖 |
+| `transport.port: 8719` | 客户端与 Dashboard 心跳通信端口，每台机器应唯一 |
+| `datasource.nacos` | 将流控规则持久化到 Nacos，服务重启后规则不丢失 |
+| `data-id` | 每个服务有独立规则配置，如 `spring-cloud-framework-service-user-sentinel-flow-rules` |
+
+### 7.5 流控规则 Nacos 持久化
+
+#### 7.5.1 规则命名规则
+
+每个服务的规则 Data ID 格式：`{spring.application.name}-sentinel-flow-rules`
+
+| 服务 | Nacos Data ID |
+|------|--------------|
+| Gateway | `spring-cloud-framework-gateway-sentinel-flow-rules` |
+| Auth | `spring-cloud-framework-auth-sentinel-flow-rules` |
+| User | `spring-cloud-framework-service-user-sentinel-flow-rules` |
+| Goods | `spring-cloud-framework-service-goods-sentinel-flow-rules` |
+| Order | `spring-cloud-framework-service-order-sentinel-flow-rules` |
+| AI | `spring-cloud-framework-service-ai-sentinel-flow-rules` |
+
+#### 7.5.2 规则 JSON 格式
+
+在 Nacos 中创建对应 Data ID，Group 为 `DEFAULT_GROUP`，配置格式为 JSON：
+
+```json
+[
+  {
+    "resource": "/user/info",
+    "limitApp": "default",
+    "grade": 1,
+    "count": 10,
+    "strategy": 0,
+    "controlBehavior": 0,
+    "clusterMode": false
+  },
+  {
+    "resource": "/order/create",
+    "limitApp": "default",
+    "grade": 1,
+    "count": 5,
+    "strategy": 0,
+    "controlBehavior": 0,
+    "clusterMode": false
+  }
+]
+```
+
+**规则字段说明**：
+
+| 字段 | 说明 | 可选值 |
+|------|------|--------|
+| `resource` | 资源名（通常是 URL 路径或自定义资源名） | — |
+| `limitApp` | 流控针对的调用来源 | `default`（所有来源） |
+| `grade` | 限流阈值类型 | `0` 线程数、`1` QPS |
+| `count` | 限流阈值 | 如 `10` 表示 QPS ≤ 10 |
+| `strategy` | 调用关系限流策略 | `0` 直接、`1` 关联、`2` 链路 |
+| `controlBehavior` | 流量控制效果 | `0` 快速失败、`1` Warm Up、`2` 匀速排队 |
+| `clusterMode` | 是否集群限流 | `true` / `false` |
+
+> **建议**：首次启动时不创建流控规则（规则为空），待所有服务成功注册到 Dashboard 后，再通过 Dashboard UI 添加规则并持久化到 Nacos。
+
+### 7.6 业务服务中的 Sentinel 使用
+
+#### 7.6.1 自动资源保护
+
+引入 `spring-cloud-starter-alibaba-sentinel` 后，所有 `@RequestMapping` 标注的接口自动成为 Sentinel 资源，无需额外注解。资源名默认为 URL 路径（如 `GET:/user/info`）。
+
+#### 7.6.2 @SentinelResource 注解（推荐）
+
+对关键业务方法使用 `@SentinelResource` 声明降级兜底方法：
+
+```java
+@RestController
+public class UserController {
+
+    @GetMapping("/user/info")
+    @SentinelResource(value = "getUserInfo", fallback = "getUserInfoFallback")
+    public Result<UserInfo> getUserInfo(@RequestParam Long userId) {
+        // 业务逻辑
+        return Result.success(userService.getById(userId));
+    }
+
+    /**
+     * 降级兜底方法：当接口被限流或熔断时返回
+     *
+     * @param userId 用户ID
+     * @param t      异常对象
+     * @return 降级结果
+     */
+    public Result<UserInfo> getUserInfoFallback(Long userId, Throwable t) {
+        log.warn("getUserInfo 被降级，userId={}, 原因={}", userId, t.getMessage());
+        return Result.error("系统繁忙，请稍后重试");
+    }
+}
+```
+
+**注解属性**：
+
+| 属性 | 说明 |
+|------|------|
+| `value` | 资源名称（必须唯一） |
+| `fallback` | 降级处理方法名（处理所有异常，包括限流） |
+| `blockHandler` | 仅处理 `BlockException`（限流/降级），其他异常不兜底 |
+| `fallbackClass` / `blockHandlerClass` | 降级方法所在类（默认当前类） |
+
+> **注意**：`fallback` 和 `blockHandler` 方法的参数列表和返回值必须与原方法一致，且需额外接收一个 `Throwable` / `BlockException` 参数。
+
+### 7.7 Dashboard 使用指南
+
+#### 7.7.1 登录
+
+访问 `http://127.0.0.1:8858`，用户名/密码：`sentinel` / `sentinel`。
+
+#### 7.7.2 查看服务
+
+左侧"机器列表"显示所有已注册的业务服务。首次启动后需等待业务服务发送一次请求（或配置了 `eager: true`），服务才会出现在列表中。
+
+#### 7.7.3 添加流控规则
+
+1. 展开左侧机器列表 → 选择目标服务
+2. 点击"簇点链路" → 找到目标资源
+3. 点击资源的"流控"按钮
+4. 设置阈值类型（QPS / 并发线程数）和阈值
+5. 点击"新增"
+
+> **重要**：通过 Dashboard 添加的规则默认存储在**业务服务内存**中，服务重启后丢失。如需持久化，必须同步在 Nacos 中创建对应的 JSON 规则配置（见 7.5 节）。
+
+#### 7.7.4 添加熔断降级规则
+
+1. 选择资源 → 点击"降级"按钮
+2. 选择熔断策略：慢调用比例 / 异常比例 / 异常数
+3. 设置阈值（如异常比例 0.5 即 50%）
+4. 设置熔断时长（如 10 秒）
+5. 配置完成后，达到阈值自动熔断，进入半开状态后尝试恢复
+
+### 7.8 限流效果验证
+
+```bash
+# 使用 Apache Bench 或 wrk 模拟并发请求
+# 假设对 /user/info 设置了 QPS=10 的流控
+
+# ab 测试（安装 Apache 后可用）
+ab -n 100 -c 20 http://127.0.0.1:8080/user/info?userId=1
+
+# 预期：前 10 个请求成功，后续返回限流响应
+# 如配置了 fallback，返回降级结果："系统繁忙，请稍后重试"
+```
+
+### 7.9 常见问题
+
+#### 7.9.1 服务未出现在 Dashboard
+
+**排查**：
+- 确认业务服务 `pom.xml` 已引入 `spring-cloud-starter-alibaba-sentinel`
+- 确认 `eager: true` 已配置，或已发起一次业务请求
+- 确认 Dashboard 地址配置正确（默认 `127.0.0.1:8858`）
+- 检查客户端端口 `8719` 是否被占用（多实例时每个实例需不同端口）
+
+#### 7.9.2 Dashboard 规则重启后丢失
+
+**原因**：规则仅存在于内存，未配置 Nacos 持久化。
+
+**解决**：确认 `common-config.yml` 中 `sentinel.datasource.ds.nacos` 配置完整，并在 Nacos 中创建对应的规则 JSON。
+
+#### 7.9.3 限流不生效
+
+**排查**：
+- 确认资源名与规则中配置的一致（大小写敏感）
+- 确认规则的 `limitApp` 为 `default` 或匹配当前调用来源
+- 确认限流阈值设置合理（如 QPS=1 则每秒超过 1 个请求即限流）
+- 查看业务日志中是否有 `BlockException` 相关输出
+
+---
+
+## 8. Spring Boot Admin 监控
+
+### 8.1 架构
 
 ```mermaid
 graph LR
@@ -577,7 +907,7 @@ graph LR
     Monitor -.->|服务发现| Nacos[Nacos :8848]
 ```
 
-### 7.2 Server 端（Monitor）
+### 8.2 Server 端（Monitor）
 
 `@EnableAdminServer` 注解启用 SBA Server：
 
@@ -602,7 +932,7 @@ spring.boot.admin:
       enabled: false        # 邮件告警默认关闭
 ```
 
-### 7.3 Client 端（各业务服务）
+### 8.3 Client 端（各业务服务）
 
 通过 Nacos 共享配置 `datasource-config.yml` 统一配置（Gateway/Auth 在本地 `application.yml` 中手动配置）：
 
@@ -624,7 +954,7 @@ spring.boot.admin.client:
     prefer-ip: true
 ```
 
-### 7.4 监控看板功能
+### 8.4 监控看板功能
 
 访问 `http://127.0.0.1:9090` 可查看：
 
@@ -638,7 +968,7 @@ spring.boot.admin.client:
 | **JVM 指标** | 堆内存、线程数、类加载数 |
 | **映射** | 查看 `@RequestMapping` 注册的接口 |
 
-### 7.5 各服务日志文件
+### 8.5 各服务日志文件
 
 | 服务 | 日志路径 |
 |------|---------|
@@ -651,9 +981,9 @@ spring.boot.admin.client:
 
 ---
 
-## 8. Zipkin 链路追踪
+## 9. Zipkin 链路追踪
 
-### 8.1 追踪流程
+### 9.1 追踪流程
 
 ```mermaid
 sequenceDiagram
@@ -675,14 +1005,14 @@ sequenceDiagram
     U-->>Z: 上报 Span
 ```
 
-### 8.2 TraceId 传播机制
+### 9.2 TraceId 传播机制
 
 - **HTTP 请求头**：`X-B3-TraceId`、`X-B3-SpanId`（Brave 格式）
 - **Gateway 入口**：首次进入时 Micrometer Tracing 自动生成 TraceId
 - **Feign 调用**：`common-feign` 拦截器自动将 TraceId 注入下游请求头
 - **日志关联**：各服务日志自动包含 TraceId/SpanId
 
-### 8.3 查看链路
+### 9.3 查看链路
 
 1. 访问 `http://127.0.0.1:9411`
 2. 点击 **"Run Query"** 查询追踪数据
@@ -691,9 +1021,9 @@ sequenceDiagram
 
 ---
 
-## 9. 前端启动
+## 10. 前端启动
 
-### 9.1 安装与启动
+### 10.1 安装与启动
 
 ```bash
 cd spring-cloud-framework-admin-vue
@@ -703,7 +1033,7 @@ npm run dev
 
 访问 `http://localhost:3000`
 
-### 9.2 Vite 代理配置
+### 10.2 Vite 代理配置
 
 前端 `/api` 请求自动代理到 Gateway：
 
@@ -721,7 +1051,7 @@ server: {
 }
 ```
 
-### 9.3 登录验证
+### 10.3 登录验证
 
 1. 访问 `http://localhost:3000` → 自动跳转登录页
 2. 默认管理员账号：`admin` / `admin123`
@@ -729,15 +1059,16 @@ server: {
 
 ---
 
-## 10. 完整启动顺序总结
+## 11. 完整启动顺序总结
 
-### 10.1 首次初始化（仅一次）
+### 11.1 首次初始化（仅一次）
 
 ```
 1. 启动基础设施
    ├── Nacos (:8848)
    ├── MySQL (:3306) → 创建 zipkin 数据库
    ├── Redis (:6379)
+   ├── Sentinel (:8858)
    ├── Zipkin (:9411) [可选]
    └── Qdrant (:6333) [可选]
 
@@ -754,7 +1085,7 @@ server: {
    └── mvn clean install -DskipTests
 ```
 
-### 10.2 日常启动
+### 11.2 日常启动
 
 ```
 后端（严格按此顺序）：
@@ -772,7 +1103,7 @@ server: {
 
 ---
 
-## 11. 验证清单
+## 12. 验证清单
 
 服务全部启动后，逐项验证：
 
@@ -787,13 +1118,14 @@ server: {
 | 7 | 登录 | admin / admin123 | 登录成功，进入仪表盘 |
 | 8 | Gateway 路由 | `http://127.0.0.1:8080/auth/login` (POST) | 返回 JSON 响应 |
 | 9 | 接口文档 | `http://127.0.0.1:8082/doc.html` (以 User 服务为例) | Knife4j 文档页 |
-| 10 | 链路追踪 | 登录后访问 Zipkin → Run Query | 能看到 auth/login 的 Trace |
+| 10 | Sentinel | `http://127.0.0.1:8858`，sentinel / sentinel | 登录成功，机器列表显示 6 个服务 |
+| 11 | 链路追踪 | 登录后访问 Zipkin → Run Query | 能看到 auth/login 的 Trace |
 
 ---
 
-## 12. 常见问题排查
+## 13. 常见问题排查
 
-### 12.1 Nacos 连接失败
+### 13.1 Nacos 连接失败
 
 ```
 ERROR: failed to req API:/nacos/v1/ns/instance after all servers
@@ -804,7 +1136,7 @@ ERROR: failed to req API:/nacos/v1/ns/instance after all servers
 - bootstrap.yml 中 `NACOS_ADDR` 是否正确？
 - Nacos 开启认证后，用户名密码是否匹配？
 
-### 12.2 配置加载失败
+### 13.2 配置加载失败
 
 ```
 ERROR: [Nacos Config] config handler error, dataId=xxx
@@ -815,7 +1147,7 @@ ERROR: [Nacos Config] config handler error, dataId=xxx
 - Group 是否一致（`DEFAULT_GROUP`）？
 - 命名空间是否匹配（默认 `dev`）？
 
-### 12.3 数据库连接失败
+### 13.3 数据库连接失败
 
 ```
 ERROR: Failed to configure a DataSource: 'url' attribute is not specified
@@ -826,7 +1158,7 @@ ERROR: Failed to configure a DataSource: 'url' attribute is not specified
 - 数据库是否已创建？执行了 `sql/init-*.sql` 吗？
 - 检查 Nacos 中服务专属配置的数据源 URL
 
-### 12.4 Redis 连接失败
+### 13.4 Redis 连接失败
 
 ```
 ERROR: Unable to connect to Redis
@@ -837,7 +1169,7 @@ ERROR: Unable to connect to Redis
 - 密码是否为 `spring123`（默认值）？
 - 可通过环境变量 `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` 覆盖
 
-### 12.5 Zipkin 未收到数据
+### 13.5 Zipkin 未收到数据
 
 - Zipkin Server 是否启动？访问 `http://127.0.0.1:9411`
 - Nacos 中 `spring.zipkin.base-url` 配置是否正确？
@@ -848,13 +1180,13 @@ ERROR: Unable to connect to Redis
   mysql -h 127.0.0.1 -u root -proot123 -e "CREATE DATABASE IF NOT EXISTS zipkin DEFAULT CHARACTER SET utf8mb4"
   ```
 
-### 12.6 SBA 上看不到服务
+### 13.6 SBA 上看不到服务
 
 - Monitor 模块是否最后启动？
 - 服务是否注册到 Nacos？
 - `management.endpoints.web.exposure.include` 是否设为 `*`？
 
-### 12.7 端口被占用
+### 13.7 端口被占用
 
 ```
 ERROR: Port 8080 is already in use
@@ -870,7 +1202,7 @@ lsof -i :8080
 
 ---
 
-## 13. 附录：环境变量汇总
+## 14. 附录：环境变量汇总
 
 所有可通过环境变量覆盖的配置项：
 
@@ -892,6 +1224,7 @@ lsof -i :8080
 | `ZIPKIN_URL` | `http://127.0.0.1:9411` | Zipkin Server 地址 |
 | `JWT_SECRET` | `framework-jwt-secret-key-...` | JWT 签名密钥（生产必改） |
 | `DASHSCOPE_API_KEY` | `your-api-key-here` | 通义千问 API Key |
+| `SENTINEL_DASHBOARD` | `127.0.0.1:8858` | Sentinel Dashboard 地址 |
 | `SPRING_PROFILES_ACTIVE` | `dev` | Spring Profile |
 
 ### Docker 容器密码汇总
@@ -902,5 +1235,6 @@ lsof -i :8080
 | MySQL | `root` / `root123` | `MYSQL_ROOT_PASSWORD` |
 | Redis | `spring123` | `--requirepass` |
 | Qdrant | `spring123` | `QDRANT__SERVICE__API_KEY` |
+| Sentinel | `sentinel` / `sentinel` | `SENTINEL_AUTH_USERNAME`、`SENTINEL_AUTH_PASSWORD` |
 
 > **安全提醒**：生产环境务必修改 `JWT_SECRET`、数据库密码、Redis 密码等敏感配置，且不要使用默认值。

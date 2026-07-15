@@ -25,6 +25,24 @@ spring:
         response:
           enabled: true
 
+    # Sentinel 流量控制配置
+    sentinel:
+      eager: true
+      transport:
+        dashboard: ${SENTINEL_DASHBOARD:127.0.0.1:8858}
+        port: 8719
+      datasource:
+        ds:
+          nacos:
+            server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+            namespace: ${NACOS_NAMESPACE:dev}
+            group-id: DEFAULT_GROUP
+            data-id: ${spring.application.name}-sentinel-flow-rules
+            data-type: json
+            rule-type: flow
+            username: ${NACOS_USERNAME:nacos}
+            password: ${NACOS_PASSWORD:nacos}
+
 # Redis 配置
   data:
     redis:
