@@ -1,0 +1,156 @@
+version: '3.8'
+
+# ============================================================
+# Spring Cloud Framework 基础设施 Docker Compose 配置
+# 包含：Nacos、MySQL、Redis、Sentinel Dashboard、Zipkin、Qdrant
+#
+# 使用方式：
+#   启动所有服务：  docker-compose up -d
+#   启动指定服务：  docker-compose up -d nacos mysql redis
+#   停止所有服务：  docker-compose down
+#   停止并清除数据：docker-compose down -v
+# ============================================================
+
+services:
+
+  # ==================== Nacos 注册/配置中心 ====================
+  nacos:
+    image: nacos/nacos-server:v2.3.2
+    container_name: nacos
+    restart: unless-stopped
+    ports:
+      - "8848:8848"    # HTTP 控制台
+      - "9848:9848"    # gRPC Client
+      - "9849:9849"    # gRPC Server
+    volumes:
+      - D:/java-software/docker-data/nacos-data:/home/nacos/data
+    environment:
+      MODE: standalone
+      PREFER_HOST_MODE: hostname
+      NACOS_AUTH_ENABLE: "true"
+      NACOS_AUTH_IDENTITY_KEY: serverIdentity
+      NACOS_AUTH_IDENTITY_VALUE: security
+      NACOS_AUTH_TOKEN: VGhlU2VjcmV0S2V5Rm9yTkFDT1NBdXRoVG9rZW5OQUNPUzIwMjQ=
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8848/nacos/v1/console/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 40s
+
+  # ==================== MySQL 数据库 ====================
+  mysql:
+    image: mysql:8.0
+    container_name: spring-ai-mysql
+    restart: unless-stopped
+    ports:
+      - "3306:3306"
+    volumes:
+      - D:/java-software/docker-data/mysql8.0-data:/var/lib/mysql
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    environment:
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: spring_ai_db
+      MYSQL_CHARSET: utf8mb4
+      MYSQL_COLLATION: utf8mb4_unicode_ci
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-proot123"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ==================== Redis 缓存 ====================
+  redis:
+    image: redis:7-alpine
+    container_name: spring-ai-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - D:/java-software/docker-data/redis-data:/data
+    command:
+      - redis-server
+      - --appendonly yes
+      - --requirepass spring123
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "spring123", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ==================== Sentinel Dashboard 流量控制 ====================
+  sentinel:
+    image: bladex/sentinel-dashboard:1.8.8
+    container_name: spring-ai-sentinel
+    restart: unless-stopped
+    ports:
+      - "8858:8858"
+    volumes:
+      - D:/java-software/docker-data/sentinel-data:/root/logs/csp
+    environment:
+      SERVER_PORT: "8858"
+      SENTINEL_AUTH_USERNAME: sentinel
+      SENTINEL_AUTH_PASSWORD: sentinel
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8858 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+
+  # ==================== Zipkin 链路追踪 ====================
+  zipkin:
+    image: openzipkin/zipkin:2.24
+    container_name: zipkin
+    restart: unless-stopped
+    ports:
+      - "9411:9411"
+    environment:
+      STORAGE_TYPE: mysql
+      MYSQL_HOST: mysql
+      MYSQL_TCP_PORT: 3306
+      MYSQL_USER: root
+      MYSQL_PASS: root123
+      MYSQL_DB: zipkin
+      MYSQL_USE_SSL: "false"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9411/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # ==================== Qdrant 向量数据库（AI 模块） ====================
+  qdrant:
+    image: qdrant/qdrant:v1.9.0
+    container_name: spring-ai-qdrant
+    restart: unless-stopped
+    ports:
+      - "6333:6333"    # HTTP/REST API
+      - "6334:6334"    # gRPC
+    volumes:
+      - D:/java-software/docker-data/Qdrant-data:/qdrant/storage
+    environment:
+      QDRANT__SERVICE__GRPC_PORT: "6334"
+      QDRANT__SERVICE__ENABLE_API_KEY: "true"
+      QDRANT__SERVICE__API_KEY: spring123
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:6333/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+
+# ==================== 网络配置 ====================
+networks:
+  default:
+    name: spring-cloud-net
+    driver: bridge
