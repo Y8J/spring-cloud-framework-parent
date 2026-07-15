@@ -4,8 +4,10 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.framework.common.core.result.Result;
 import com.framework.common.security.annotation.PreAuthorizePerm;
 import com.framework.common.security.util.SecurityUtil;
+import com.framework.user.config.UserRelatedConfig;
 import com.framework.user.entity.SysUser;
 import com.framework.user.service.SysUserService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
@@ -17,14 +19,18 @@ import java.util.Map;
  *
  * @author framework
  */
+@Slf4j
 @RestController
 @RequestMapping("/user")
 public class UserController {
 
     private final SysUserService sysUserService;
 
-    public UserController(SysUserService sysUserService) {
+    private final UserRelatedConfig userRelatedConfig;
+
+    public UserController(SysUserService sysUserService, UserRelatedConfig userRelatedConfig) {
         this.sysUserService = sysUserService;
+        this.userRelatedConfig = userRelatedConfig;
     }
 
     /**
@@ -144,6 +150,9 @@ public class UserController {
      */
     @GetMapping("/internal/getByUsername")
     public Result<Map<String, Object>> internalGetByUsername(@RequestParam(name = "username") String username) {
+        // 打印 Nacos 动态配置，验证 @RefreshScope 是否生效
+        logUserRelatedConfig(username);
+
         SysUser user = sysUserService.getByUsername(username);
         if (user == null) {
             return Result.fail("用户不存在");
@@ -158,6 +167,27 @@ public class UserController {
         data.put("status", user.getStatus());
         data.put("roles", roles);
         return Result.success(data);
+    }
+
+    /**
+     * 打印 user-related 动态配置日志。
+     *
+     * @param username 请求的用户名
+     */
+    private void logUserRelatedConfig(String username) {
+        if (!userRelatedConfig.isEnableInternalLog()) {
+            log.debug("[user-related] 内部日志已关闭, username={}", username);
+            return;
+        }
+        log.info("[user-related] internal/getByUsername 被调用, username={}", username);
+        log.info("[user-related] enableInternalLog={}, logLevel={}, greeting={}",
+                userRelatedConfig.isEnableInternalLog(),
+                userRelatedConfig.getLogLevel(),
+                userRelatedConfig.getGreeting());
+        if ("detail".equalsIgnoreCase(userRelatedConfig.getLogLevel())) {
+            log.info("[user-related] 详细模式: 当前配置类 hashCode={}, 确认 @RefreshScope 代理生效",
+                    userRelatedConfig.hashCode());
+        }
     }
 
     /**
