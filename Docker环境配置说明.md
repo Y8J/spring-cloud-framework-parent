@@ -1,6 +1,6 @@
 # Docker 环境配置说明
 
-> 三个 Docker 容器：MySQL 8.0、Redis 7、Qdrant v1.9.0
+> 四个 Docker 容器：MySQL 8.0、Redis 7、Qdrant v1.9.0、Sentinel 1.8.8
 
 ---
 
@@ -65,6 +65,24 @@ services:
       timeout: 5s
       retries: 5
 
+  sentinel:
+    image: bladex/sentinel-dashboard:1.8.8
+    container_name: spring-ai-sentinel
+    restart: unless-stopped
+    ports:
+      - "8858:8858"
+    volumes:
+      - D:/java-software/docker-data/sentinel-data:/root/logs/csp
+    environment:
+      SERVER_PORT: 8858
+      SENTINEL_AUTH_USERNAME: sentinel
+      SENTINEL_AUTH_PASSWORD: sentinel
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8858/auth/login"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   mysql_data:
   redis_data:
@@ -77,13 +95,13 @@ volumes:
 
 ## 关键参数
 
-| 参数 | MySQL | Redis | Qdrant |
-|---|---|---|---|
-| 镜像 | `mysql:8.0` | `redis:7-alpine` | `qdrant/qdrant:v1.9.0` |
-| 容器名 | `spring-ai-mysql` | `spring-ai-redis` | `spring-ai-qdrant` |
-| 端口 | `3306:3306` | `6379:6379` | `6333:6333`、`6334:6334` |
-| 密码 | `root123` | `spring123` | `spring123` |
-| 持久化 | `D:/java-software/docker-data/mysql8.0-data` | `D:/java-software/docker-data/redis-data` | `D:/java-software/docker-data/Qdrant-data` |
+| 参数 | MySQL | Redis | Qdrant | Sentinel |
+|---|---|---|---|---|
+| 镜像 | `mysql:8.0` | `redis:7-alpine` | `qdrant/qdrant:v1.9.0` | `bladex/sentinel-dashboard:1.8.8` |
+| 容器名 | `spring-ai-mysql` | `spring-ai-redis` | `spring-ai-qdrant` | `spring-ai-sentinel` |
+| 端口 | `3306:3306` | `6379:6379` | `6333:6333`、`6334:6334` | `8858:8858` |
+| 密码 | `root123` | `spring123` | `spring123` | `sentinel` |
+| 持久化 | `D:/java-software/docker-data/mysql8.0-data` | `D:/java-software/docker-data/redis-data` | `D:/java-software/docker-data/Qdrant-data` | `D:/java-software/docker-data/sentinel-data` |
 
 ---
 
@@ -100,6 +118,9 @@ docker run -d --name spring-ai-redis --restart unless-stopped -p 6379:6379 -v D:
 
 # Qdrant
 docker run -d --name spring-ai-qdrant --restart unless-stopped -p 6333:6333 -p 6334:6334 -v D:/java-software/docker-data/Qdrant-data:/qdrant/storage -e QDRANT__SERVICE__GRPC_PORT=6334 -e QDRANT__SERVICE__ENABLE_API_KEY=true -e QDRANT__SERVICE__API_KEY=spring123 qdrant/qdrant:v1.9.0
+
+# Sentinel Dashboard
+docker run -d --name spring-ai-sentinel --restart unless-stopped -p 8858:8858 -v D:/java-software/docker-data/sentinel-data:/root/logs/csp -e SERVER_PORT=8858 -e SENTINEL_AUTH_USERNAME=sentinel -e SENTINEL_AUTH_PASSWORD=sentinel bladex/sentinel-dashboard:1.8.8
 ```
 
 ### 多行版（方便阅读参数）
@@ -137,6 +158,17 @@ docker run -d \
   -e QDRANT__SERVICE__ENABLE_API_KEY=true \
   -e QDRANT__SERVICE__API_KEY=spring123 \
   qdrant/qdrant:v1.9.0
+
+# Sentinel Dashboard
+docker run -d \
+  --name spring-ai-sentinel \
+  --restart unless-stopped \
+  -p 8858:8858 \
+  -v D:/java-software/docker-data/sentinel-data:/root/logs/csp \
+  -e SERVER_PORT=8858 \
+  -e SENTINEL_AUTH_USERNAME=sentinel \
+  -e SENTINEL_AUTH_PASSWORD=sentinel \
+  bladex/sentinel-dashboard:1.8.8
 ```
 
 
@@ -212,6 +244,14 @@ spring:
         use-tls: false
         initialize-schema: true
         api-key: spring123
+
+  # Sentinel — 对应 sentinel 容器
+  cloud:
+    sentinel:
+      transport:
+        dashboard: localhost:8858
+        port: 8719
+      eager: true
 ```
 
 **各参数说明：**
@@ -229,6 +269,9 @@ spring:
 | `vectorstore.qdrant.use-tls` | `false` | 本地开发 | 不使用 TLS |
 | `vectorstore.qdrant.initialize-schema` | `true` | — | 自动创建 Collection |
 | `vectorstore.qdrant.api-key` | `spring123` | `QDRANT__SERVICE__API_KEY=spring123` | Qdrant API Key |
+| `sentinel.transport.dashboard` | `localhost:8858` | `-p 8858:8858` | Sentinel Dashboard 地址 |
+| `sentinel.transport.port` | `8719` | — | Sentinel 客户端通信端口 |
+| `sentinel.eager` | `true` | — | 启动时立即注册到 Dashboard |
 
 **MySQL JDBC URL 参数：**
 
@@ -293,4 +336,7 @@ curl http://localhost:6333/health
 
 # Qdrant Dashboard
 http://localhost:6333/dashboard
+
+# Sentinel Dashboard（用户名: sentinel，密码: sentinel）
+http://localhost:8858
 ```
